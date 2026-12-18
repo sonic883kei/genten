@@ -272,7 +272,11 @@
                 </div>
 
                 <div class="pt-2 space-y-3">
-                    <button onclick="backToPortal()" class="w-full bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] hover:from-[#5f5af6] hover:to-[#805cf6] text-white font-bold py-3.5 rounded-xl shadow-md transition duration-150">
+                    <button onclick="copyResultSummary()" class="w-full bg-[#1f2937] hover:bg-[#2d3748] border border-slate-700 text-white font-bold py-3.5 rounded-xl shadow-md transition duration-150 flex items-center justify-center gap-2">
+                        <i data-lucide="copy" class="w-4 h-4"></i>
+                        <span>結果をコピー</span>
+                    </button>
+                    <button onclick="backToPortal()"class="w-full bg-gradient-to-r from-[#4f46e5] to-[#7c3aed] hover:from-[#5f5af6] hover:to-[#805cf6] text-white font-bold py-3.5 rounded-xl shadow-md transition duration-150">
                         ポータルに戻る
                     </button>
                 </div>
@@ -341,8 +345,12 @@
                 </div>
             </div>
 
-            <div class="pt-3 border-t border-slate-800 shrink-0 flex justify-end">
-                <button onclick="closeDetailModal()" class="px-5 py-2.5 text-xs font-bold bg-[#1f2937] hover:bg-[#2d3748] border border-slate-700 text-white rounded-xl shadow-md transition">
+            <div class="pt-3 border-t border-slate-800 shrink-0 flex justify-end gap-2">
+                <button onclick="copyDetailSummary()" class="px-5 py-2.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md transition flex items-center gap-1.5">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    <span>結果をコピー</span>
+                </button>
+                <button onclick="closeDetailModal()"class="px-5 py-2.5 text-xs font-bold bg-[#1f2937] hover:bg-[#2d3748] border border-slate-700 text-white rounded-xl shadow-md transition">
                     閉じる
                 </button>
             </div>
@@ -775,6 +783,7 @@
         function openDetailModal(recordId) {
             const rec = pastRecords.find(r => r.id === recordId);
             if (!rec) return;
+            currentDetailRecordId = recordId;
 
             const isAborted = rec.status === 'aborted';
             const answered = typeof rec.answered === 'number' ? rec.answered : rec.total;
@@ -855,11 +864,76 @@
             document.getElementById('detail-modal').classList.add('hidden');
         }
 
+        // ===== 結果コピー機能 =====
+        let currentResultRecord = null;   // 結果画面に表示中の記録
+        let currentDetailRecordId = null; // 詳細モーダルで表示中の記録ID
+
+        // 記録からコピー用テキストを生成（教科・単元・正答率・正答数・問題数）
+        function buildSummaryText(rec) {
+            const isAborted = rec.status === 'aborted';
+            const answered = typeof rec.answered === 'number' ? rec.answered : rec.total;
+            const unitsStr = (rec.units && rec.units.length > 0) ? rec.units.join('、') : '---';
+
+            const lines = [
+                `【一問一答 学習結果${isAborted ? '（中断）' : ''}】`,
+                `日時: ${rec.timestamp}`,
+                `教科: ${rec.subject}`,
+                `単元: ${unitsStr}`,
+                isAborted ? `正答率: ${rec.accuracy}%（解答済み分母）` : `正答率: ${rec.accuracy}%`,
+                `正答数: ${rec.correct}問`,
+                isAborted ? `解答数: ${answered}問（全${rec.total}問中）` : `問題数: ${rec.total}問`
+            ];
+            return lines.join('\n');
+        }
+
+        async function copyTextToClipboard(text) {
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                }
+            } catch (e) {
+                // フォールバックへ
+            }
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                return ok;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        async function copySummaryOf(rec) {
+            if (!rec) {
+                showToast("コピーできる記録がありません", true);
+                return;
+            }
+            const ok = await copyTextToClipboard(buildSummaryText(rec));
+            showToast(ok ? "学習結果をコピーしました" : "コピーに失敗しました", !ok);
+        }
+
+        function copyResultSummary() {
+            copySummaryOf(currentResultRecord);
+        }
+
+        function copyDetailSummary() {
+            copySummaryOf(pastRecords.find(r => r.id === currentDetailRecordId));
+        }
+
         function finishSession() {
             document.getElementById('study-progress-bar').style.width = '100%';
 
             const finalRecord = buildCurrentRecord('completed');
             upsertPastRecord(finalRecord);
+            currentResultRecord = finalRecord;
             activeSessionId = null;
 
             document.getElementById('result-accuracy-pct').textContent = `${finalRecord.accuracy}%`;
